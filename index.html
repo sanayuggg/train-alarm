@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>降車アラーム</title>
+<style>
+  body { font-family: sans-serif; padding: 20px; }
+  label { display: block; margin-top: 12px; }
+  button { margin-top: 16px; padding: 10px 20px; }
+  select, input { padding: 6px; font-size: 1rem; }
+  #status { margin-top: 16px; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>降車アラーム Webアプリ</h1>
+<p>目的地の駅を選ぶだけで、現在地との距離を測定して近づいたら通知します。</p>
+
+<label>
+  駅名検索:
+  <select id="stationSelect">
+    <option value="">駅を選択</option>
+    <option value="35.681236,139.767125">東京駅</option>
+    <option value="35.689592,139.700413">新宿駅</option>
+    <option value="35.728926,139.71038">池袋駅</option>
+    <option value="34.702485,135.495951">大阪駅</option>
+    <!-- 東京23区の駅 -->
+    <option value="35.658034,139.701636">渋谷駅</option>
+    <option value="35.712056,139.773021">上野駅</option>
+    <option value="35.698353,139.773114">秋葉原駅</option>
+    <option value="35.628471,139.73876">品川駅</option>
+    <option value="35.646672,139.710108">恵比寿駅</option>
+    <option value="35.633998,139.715828">目黒駅</option>
+    <option value="35.626446,139.723444">五反田駅</option>
+    <option value="35.6197,139.728553">大崎駅</option>
+    <option value="35.738078,139.75964">田端駅</option>
+    <option value="35.728256,139.771023">日暮里駅</option>
+    <option value="35.732197,139.766867">西日暮里駅</option>
+    <option value="35.69169,139.770883">神田駅</option>
+    <option value="35.702069,139.756632">御茶ノ水駅</option>
+    <option value="35.701306,139.7514">水道橋駅</option>
+    <option value="35.685123,139.73056">四ツ谷駅</option>
+    <option value="35.701306,139.735">市ヶ谷駅</option>
+    <option value="35.69984,139.74837">飯田橋駅</option>
+    <option value="35.700113,139.700315">新大久保駅</option>
+    <option value="35.712285,139.703782">高田馬場駅</option>
+    <option value="35.736617,139.746306">駒込駅</option>
+    <option value="35.642131,139.668556">三軒茶屋駅</option>
+  </select>
+</label>
+
+<label>
+  通知距離（m）:
+  <input type="number" id="distance" value="300" min="50" max="2000" />
+</label>
+
+<button id="startBtn">開始</button>
+<button id="stopBtn">停止</button>
+
+<p id="status"></p>
+
+<script>
+let watchId = null;
+
+function calcDistance(lat1, lon1, lat2, lon2) {
+  const R = 6371000; // 地球の半径（m）
+  const toRad = (x) => x * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function vibrate() {
+  if (navigator.vibrate) {
+    // 短い振動を繰り返す
+    navigator.vibrate([200, 150]);
+  }
+}
+
+function updateStatus(text) {
+  document.getElementById('status').innerText = text;
+}
+
+document.getElementById("startBtn").onclick = () => {
+  if (!('geolocation' in navigator)) {
+    alert('このブラウザでは位置情報が使えません。Safariで開いているか確認してください。');
+    return;
+  }
+
+  const stationVal = document.getElementById("stationSelect").value;
+  if (!stationVal) {
+    alert("駅を選択してください");
+    return;
+  }
+  const [lat, lng] = stationVal.split(',').map(Number);
+  const limit = parseFloat(document.getElementById("distance").value) || 300;
+
+  updateStatus("測位中…");
+
+  // 既にウォッチしていたらクリア
+  if (watchId !== null) {
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+  }
+
+  watchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      const currLat = pos.coords.latitude;
+      const currLng = pos.coords.longitude;
+      const dist = calcDistance(currLat, currLng, lat, lng);
+      updateStatus(`現在地との距離: ${dist.toFixed(1)} m`);
+
+      // 通知距離 300〜1000m の範囲で振動を繰り返す
+      if (dist > 300 && dist < 1000) {
+        vibrate();
+      }
+
+      // 到着（limit 以下）なら一度だけアラートを出してウォッチを停止する
+      if (dist <= limit) {
+        vibrate();
+        alert('目的地付近に到着しました！');
+        if (watchId !== null) {
+          navigator.geolocation.clearWatch(watchId);
+          watchId = null;
+          updateStatus('到着：測位を停止しました');
+        }
+      }
+    },
+    (err) => {
+      console.error(err);
+      if (err.code === 1) {
+        alert('位置情報の利用が許可されていません。設定で許可してください。');
+      } else if (err.code === 2) {
+        alert('現在地を特定できませんでした。位置情報の精度が低い可能性があります。');
+      } else if (err.code === 3) {
+        alert('位置情報の取得がタイムアウトしました。');
+      } else {
+        alert('位置情報が取得できませんでした');
+      }
+      updateStatus('エラー：位置情報が取得できません');
+    },
+    {
+      enableHighAccuracy: true,
+      maximumAge: 0,
+      timeout: 10000,
+    }
+  );
+};
+
+document.getElementById("stopBtn").onclick = () => {
+  if (watchId !== null) {
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+  }
+  updateStatus('停止しました');
+};
+
+// stationSelect の onchange は緯度経度手入力が無いので何もしない（将来的にUI追加する場合ここで処理）
+</script>
+</body>
+</html>
